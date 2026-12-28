@@ -30,8 +30,6 @@
 +.scsd.cn
 +.xyxyzz.com
 +.ppio.net.cn
-+.mcdn.bilivideo.cn
-+.mcdn.bilivideo.com
 +.ppio.bilivideo.com
 +.kodo.bilivideo.com
 +.edge.mountaintoys.cn
