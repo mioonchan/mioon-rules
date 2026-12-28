@@ -1,0 +1,79 @@
+name: Update HaGeZi MRS rulesets
+
+on:
+  schedule:
+    # HaGeZi 每天 UTC 11:00 构建；这里 UTC 12:30（北京时间 20:30）转一次
+    - cron: "30 12 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/update-hagezi.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-hagezi-mrs
+  cancel-in-progress: false
+
+env:
+  # 转换结果发布到独立分支，force push 覆盖，仓库历史不会变大
+  RELEASE_BRANCH: release
+  # 想升级 mihomo 时改这里：https://github.com/MetaCubeX/mihomo/releases
+  MIHOMO_VERSION: v1.19.36
+  # 格式：<HaGeZi 列表名>:<输出文件名>，多个用空格分隔
+  # 列表名见 https://github.com/hagezi/dns-blocklists （取 wildcard/<列表名>-onlydomains.txt）
+  LISTS: "pro.mini:hagezi-pro-mini tif.mini:hagezi-tif-mini"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Install mihomo
+        run: |
+          set -euo pipefail
+          curl -sSLf --retry 3 -o mihomo.gz \
+            "https://github.com/MetaCubeX/mihomo/releases/download/${MIHOMO_VERSION}/mihomo-linux-amd64-${MIHOMO_VERSION}.gz"
+          gunzip -f mihomo.gz
+          chmod +x mihomo
+          ./mihomo -v
+
+      - name: Download HaGeZi lists and convert to MRS
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          BASE="https://raw.githubusercontent.com/hagezi/dns-blocklists/main/wildcard"
+          for item in ${LISTS}; do
+            src="${item%%:*}"
+            out="${item##*:}"
+            echo "== ${src} -> ${out}.mrs =="
+            curl -sSLf --retry 3 --retry-delay 5 -o "dist/${src}.txt" "${BASE}/${src}-onlydomains.txt"
+            # 文件头部是 '#' 注释行，mihomo 的解析器会自动跳过，无需清洗
+            ./mihomo convert-ruleset domain text "dist/${src}.txt" "dist/${out}.mrs"
+            test -s "dist/${out}.mrs"
+            echo "domains: $(grep -vc '^#' "dist/${src}.txt")  mrs size: $(du -h "dist/${out}.mrs" | cut -f1)"
+            rm -f "dist/${src}.txt"
+          done
+          rm -f mihomo
+          ls -la dist
+
+      - name: Publish to release branch
+        run: |
+          set -euo pipefail
+          cd dist
+          git init -q -b "${RELEASE_BRANCH}"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "chore: update hagezi mrs $(date -u +%Y-%m-%dT%H:%MZ)"
+          git remote add origin "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }}.git"
+          git push -f origin "${RELEASE_BRANCH}"
+
+      - name: Purge jsDelivr cache
+        run: |
+          for item in ${LISTS}; do
+            out="${item##*:}"
+            curl -sS --max-time 20 "https://purge.jsdelivr.net/gh/${{ github.repository }}@${RELEASE_BRANCH}/${out}.mrs" > /dev/null || true
+          done
