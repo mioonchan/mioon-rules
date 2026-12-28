@@ -22,9 +22,9 @@ env:
   RELEASE_BRANCH: release
   # 想升级 mihomo 时改这里：https://github.com/MetaCubeX/mihomo/releases
   MIHOMO_VERSION: v1.19.36
-  # 格式：<HaGeZi 列表名>:<输出文件名>，多个用空格分隔
-  # 列表名见 https://github.com/hagezi/dns-blocklists （取 wildcard/<列表名>-onlydomains.txt）
-  LISTS: "pro.mini:hagezi-pro-mini tif.mini:hagezi-tif-mini"
+  # 格式：<HaGeZi 源列表名>:<输出文件名>，多个用空格分隔
+  # 源列表名见 https://github.com/hagezi/dns-blocklists （取 wildcard/<源列表名>-onlydomains.txt；Normal 的源名为 multi）
+  LISTS: "multi:hagezi-normal tif.medium:hagezi-tif-medium"
 
 jobs:
   build:
