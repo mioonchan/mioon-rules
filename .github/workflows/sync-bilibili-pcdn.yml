@@ -1,0 +1,68 @@
+name: Sync bilibili-pcdn rulesets
+
+# bilibili-pcdn.txt 是唯一的数据源，改动它（或手动触发）后自动重新生成
+# bilibili-pcdn.list（Surge 格式）和 bilibili-pcdn.mrs（mihomo 格式）。
+on:
+  push:
+    branches: [main]
+    paths:
+      - "bilibili-pcdn.txt"
+      - ".github/workflows/sync-bilibili-pcdn.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-bilibili-pcdn
+  cancel-in-progress: false
+
+env:
+  # 与 update-hagezi.yml 保持同一版本，便于统一升级
+  MIHOMO_VERSION: v1.19.36
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install mihomo
+        run: |
+          set -euo pipefail
+          curl -sSLf --retry 3 -o mihomo.gz \
+            "https://github.com/MetaCubeX/mihomo/releases/download/${MIHOMO_VERSION}/mihomo-linux-amd64-${MIHOMO_VERSION}.gz"
+          gunzip -f mihomo.gz
+          chmod +x mihomo
+          ./mihomo -v
+
+      - name: Rebuild bilibili-pcdn.list and bilibili-pcdn.mrs from bilibili-pcdn.txt
+        run: |
+          set -euo pipefail
+          test -s bilibili-pcdn.txt
+          # .txt -> .list（Surge 格式）：+.domain -> DOMAIN-SUFFIX；普通 domain -> DOMAIN，排在其后
+          {
+            grep -E '^\+\.' bilibili-pcdn.txt | sed -E 's/^\+\./DOMAIN-SUFFIX,/' | LC_ALL=C sort
+            grep -vE '^(\+\.|#|$)' bilibili-pcdn.txt | LC_ALL=C sort | sed -E 's/^/DOMAIN,/'
+          } > bilibili-pcdn.list
+          # .txt -> .mrs（mihomo，behavior: domain）
+          ./mihomo convert-ruleset domain text bilibili-pcdn.txt bilibili-pcdn.mrs
+          test -s bilibili-pcdn.list
+          test -s bilibili-pcdn.mrs
+          rm -f mihomo
+          echo "entries: $(grep -cvE '^(#|$)' bilibili-pcdn.txt)  list lines: $(wc -l < bilibili-pcdn.list)  mrs size: $(wc -c < bilibili-pcdn.mrs) bytes"
+
+      - name: Commit changes
+        run: |
+          set -euo pipefail
+          if git diff --quiet -- bilibili-pcdn.list bilibili-pcdn.mrs; then
+            echo "bilibili-pcdn.list and bilibili-pcdn.mrs are already up to date"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add bilibili-pcdn.list bilibili-pcdn.mrs
+          git commit -q -m "chore: sync bilibili-pcdn list/mrs from txt"
+          git push
